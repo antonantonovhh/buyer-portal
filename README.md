@@ -1,10 +1,18 @@
 # Кабинет покупателя — прототип страницы заявки № 853933
 
-Интерактивный прототип B2B-кабинета клиента торговой компании для отслеживания статуса обработки заявки, сопоставления запрошенных и подобранных позиций поставщиков, контроля сроков отгрузки и скачивания PDF-счёта.
+Интерактивный B2B-кабинет клиента торговой компании для отслеживания статуса обработки заявки, сопоставления запрошенных и подобранных позиций поставщиков, контроля сроков отгрузки, обратной связи с менеджером и скачивания PDF-счёта.
+
+* **Живое демо (HTTPS + Python REST API + SQLite в Docker):** https://portal.167-17-188-208.sslip.io:8443/
+
+### Скриншоты работающего приложения
+
+![Шапка заявки, двухконтурные статусы, степпер этапов, предварительный итог 131 786 ₽, PDF-счёт и реквизиты](docs/screenshots/portal_overview.png)
+
+![Товарные позиции с сопоставлением клиент/поставщик, неоценённая позиция № 10, блок связи с менеджером и статус REST API (SQLite)](docs/screenshots/portal_items_pending.png)
 
 Реализован в двойном режиме:
-1. **Статический HTTPS-прототип (GitHub Pages)** — открывается мгновенно без авторизации и серверных зависимостей, работает с исходным `data/order.json` и учебным `materials/invoice-demo.pdf`.
-2. **Опциональный Fullstack / DevOps-режим (Python REST API + SQLite + Docker)** — поднимает API-сервер, наполняет SQLite из `order.json`, отдаёт заявку и PDF через REST-эндпоинты и проверяется автотестами в CI.
+1. **Production / VPS-режим (Docker + Python REST API + SQLite + Caddy HTTPS)** — реальный API-сервер внутри изолированной Docker-сети, хранилище SQLite, сохранение обращений покупателя (`POST /api/v1/orders/853933/messages`), отдача PDF-счёта через API и автоматический сертификат Let's Encrypt через Caddy.
+2. **Статический fallback-режим (GitHub Pages)** — при открытии на статическом хостинге фронтенд автоматически работает с `data/order.json`, `materials/invoice-demo.pdf` и `localStorage` без лишних `404` в консоли.
 
 ---
 
@@ -49,9 +57,9 @@
 * **Фронтенд: модульный `HTML5 + CSS3 + Vanilla ES Modules (JavaScript)`**
   * **Почему:** для B2B-страницы с 10–200 позициями и жёсткими требованиями к скорости, читаемости и надёжной публикации без сборочной магии чистые ES-модули (`api.js`, `statuses.js`, `formatters.js`, `render.js`, `app.js`) дают нулевой overhead, мгновенную загрузку, прозрачный код без тяжёлых зависимостей и воспроизводимый деплой на GitHub Pages за 30 секунд.
   * Все пользовательские/JSON-строки экранируются перед вставкой в DOM (`escapeHtml`), расчёты ведутся в целых копейках.
-* **Опциональный бэкенд: `Python 3 (stdlib HTTP + SQLite)` + `Docker`**
-  * **Почему:** позволяет запустить настоящий REST API (`/api/v1/orders/853933`, `/api/v1/orders/853933/invoice.pdf`, `/api/v1/health`) с хранилищем SQLite, security-заголовками, защитой от path traversal и автотестами (`unittest`) без установки сторонних пакетов.
-  * Фронтенд автоматически определяет среду: на `*.github.io` сразу читает `./data/order.json` и `./materials/invoice-demo.pdf` (без лишних `404` в консоли), а при локальном/Docker-запуске переключается на живой REST API.
+* **Опциональный бэкенд: `Python 3 (stdlib HTTP + SQLite)` + `Docker` + `Caddy`**
+  * **Почему:** полноценный REST API (`GET /api/v1/health`, `GET /api/v1/orders/853933`, `GET /api/v1/orders/853933/invoice.pdf`, `GET/POST/DELETE /api/v1/orders/853933/messages`) с хранилищем SQLite, валидацией входных данных, security-заголовками, защитой от path traversal и `8` автотестами (`unittest`) без сторонних зависимостей.
+  * Фронтенд автоматически определяет среду: при запуске на VPS/Docker/локальном бэкенде работает через живой REST API + SQLite, а на `*.github.io` без лишних `404` переключается на `./data/order.json`.
 
 ---
 
@@ -85,23 +93,33 @@ python3 -m unittest discover -s tests -v
 
 ---
 
-## 4. Воспроизводимая публикация на хостинге (GitHub Pages)
+## 4. Воспроизводимая публикация на хостинге
 
-1. Создайте публичный репозиторий на GitHub и запушьте ветку `main`:
-   ```bash
-   git init -b main
-   git add .
-   git commit -m "Initial release: Buyer Portal prototype with optional Python API"
-   git remote add origin https://github.com/<username>/<repo>.git
-   git push -u origin main
-   ```
-2. В настройках репозитория откройте **Settings → Pages**:
+### Способ 1. Ubuntu VPS + Docker + Caddy (автоматический Let's Encrypt HTTPS — использовано для живого демо)
+
+Приложение и обратный прокси изолированы в собственной Docker-сети `buyer-portal-net` (контейнер бэкенда наружу не публикуется). Если порт `443` на сервере уже занят другим сервисом, Caddy получает сертификат Let's Encrypt через `HTTP-01` на порту `80` и отдаёт HTTPS на `8443` (или на `443`, если он свободен):
+
+```bash
+git clone https://github.com/antonantonovhh/buyer-portal.git /opt/buyer-portal
+cd /opt/buyer-portal
+
+# Через чистый Docker CLI (не требует плагина docker compose):
+PORTAL_DOMAIN=portal.<ваш-ip-через-дефис>.sslip.io HTTPS_PORT=8443 bash deploy/deploy.sh
+
+# Либо через Docker Compose v2:
+PORTAL_DOMAIN=portal.<ваш-ip-через-дефис>.sslip.io HTTPS_PORT=8443 docker compose -f docker-compose.prod.yml up -d --build
+```
+
+SQLite-база и сертификаты Let's Encrypt хранятся в именованных Docker-томах (`portal_sqlite`, `buyer_caddy_data`, `buyer_caddy_config`) и сохраняются при перезапусках.
+
+### Способ 2. Статический хостинг на GitHub Pages
+
+1. В настройках репозитория откройте **Settings → Pages**:
    * **Source:** `Deploy from a branch`
    * **Branch:** `main`, папка `/ (root)` → **Save**.
-3. Наличие файла `.nojekyll` в корне гарантирует корректную отдачу всех статических файлов и PDF. Через ~30–60 секунд демо будет доступно по прямой HTTPS-ссылке:
-   `https://<username>.github.io/<repo>/`
+2. Наличие `.nojekyll` в корне обеспечивает корректную отдачу всех модулей и `materials/invoice-demo.pdf` по HTTPS.
 
-*(Дополнительно в `.github/workflows/ci.yml` настроен GitHub Actions пайплайн, который при каждом `push` прогоняет автотесты и проверяет сборку Docker-образа).*
+*(В `.github/workflows/ci.yml` настроен GitHub Actions пайплайн, который при каждом `push` прогоняет все 8 автотестов и проверяет сборку Docker-образа).*
 
 ---
 
