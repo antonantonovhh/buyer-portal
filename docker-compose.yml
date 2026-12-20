@@ -1,0 +1,16 @@
+services:
+  buyer-portal:
+    build: .
+    container_name: buyer-portal
+    ports:
+      - "8080:8080"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8080
+      - DB_PATH=/app/data_runtime/portal.db
+    volumes:
+      - portal_sqlite:/app/data_runtime
+    restart: unless-stopped
+
+volumes:
+  portal_sqlite:

@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Заявка № 853933 — Кабинет покупателя</title>
+  <meta name="description" content="Кабинет покупателя: отслеживание подбора товаров поставщиков, статусы обработки и оплаты, скачивание PDF-счёта.">
+  <link rel="stylesheet" href="./assets/css/styles.css">
+</head>
+<body>
+  <!-- Панель демонстрации состояний для проверяющего -->
+  <aside class="demo-bar" aria-label="Панель демонстрации состояний заявки">
+    <div class="container demo-bar__inner">
+      <div class="demo-bar__header">
+        <div class="demo-bar__title-wrap">
+          <span class="demo-bar__tag">Демо-режим</span>
+          <span class="demo-bar__hint">Переключение состояний прототипа (в проде статусы приходят из учётной системы)</span>
+        </div>
+        <button type="button" id="demo-reset-btn" class="demo-bar__reset" title="Вернуть исходное состояние из order.json">
+          Сбросить к order.json
+        </button>
+      </div>
+      <div class="demo-bar__controls">
+        <div class="demo-group">
+          <span class="demo-group__label">Обработка заявки:</span>
+          <div class="demo-pills" id="demo-stage-controls" role="group" aria-label="Этап обработки заявки"></div>
+        </div>
+        <div class="demo-group">
+          <span class="demo-group__label">Оплата (отдельно):</span>
+          <div class="demo-pills" id="demo-payment-controls" role="group" aria-label="Статус оплаты"></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Шапка кабинета -->
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <div class="brand">
+        <div class="brand__mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <path d="m3.3 7 8.7 5 8.7-5"/>
+            <path d="M12 22V12"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand__name">Кабинет покупателя</div>
+          <div class="brand__sub">ООО Учебный поставщик · Отдел снабжения</div>
+        </div>
+      </div>
+
+      <div class="header-meta">
+        <span class="training-pill" title="Все реквизиты и документы в этом прототипе учебные">
+          Учебный прототип · Не для реальных платежей
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content" id="app-root">
+    <!-- Состояние загрузки -->
+    <div id="loading-state" class="state-card">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Загружаем данные заявки…</p>
+    </div>
+
+    <!-- Состояние ошибки -->
+    <div id="error-state" class="state-card state-card--error" hidden>
+      <h2>Не удалось загрузить данные заявки</h2>
+      <p id="error-message">Проверьте доступность файла data/order.json или API-сервера.</p>
+      <button type="button" id="retry-btn" class="btn btn--primary">Повторить загрузку</button>
+    </div>
+
+    <!-- Основной контент кабинета -->
+    <div id="portal-content" hidden>
+      <!-- Заголовок заявки и ключевые бейджи -->
+      <section class="order-hero" aria-labelledby="order-title">
+        <div class="order-hero__top">
+          <div>
+            <div class="order-hero__eyebrow">Входящая заявка на поставку</div>
+            <div class="order-hero__title-row">
+              <h1 id="order-title" class="order-hero__title">Заявка № —</h1>
+              <button type="button" id="copy-order-btn" class="icon-btn" title="Скопировать номер заявки" aria-label="Скопировать номер заявки">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                </svg>
+              </button>
+            </div>
+            <p class="order-hero__buyer" id="hero-buyer-line"></p>
+          </div>
+
+          <div class="order-hero__statuses">
+            <div class="status-cluster">
+              <span class="status-cluster__label">Обработка заявки</span>
+              <span id="hero-stage-badge" class="badge"></span>
+            </div>
+            <div class="status-cluster">
+              <span class="status-cluster__label">Оплата</span>
+              <span id="hero-payment-badge" class="badge"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Информационный баннер: что происходит сейчас и нужно ли действие -->
+        <div id="action-banner" class="action-banner" role="status"></div>
+
+        <!-- Линейка этапов обработки заявки -->
+        <div class="stepper-wrap">
+          <div class="stepper-header">
+            <span class="stepper-header__title">Этапы обработки заявки</span>
+            <span id="stepper-progress-text" class="stepper-header__progress"></span>
+          </div>
+          <ol id="status-stepper" class="stepper" aria-label="Прогресс обработки заявки"></ol>
+        </div>
+      </section>
+
+      <!-- Двухколоночная сетка: сводка/счёт и реквизиты -->
+      <section class="summary-grid" aria-label="Итог, счёт и реквизиты">
+        <!-- Карточка итога и PDF-счёта -->
+        <article class="card card--accent" id="invoice-card">
+          <div class="card__head">
+            <h2 class="card__title">Сумма и счёт на оплату</h2>
+            <span id="invoice-status-chip" class="chip"></span>
+          </div>
+
+          <div class="total-block">
+            <div class="total-block__label" id="total-label">Предварительный итог</div>
+            <div class="total-block__amount" id="total-amount">—</div>
+            <div class="total-block__vat">Отдельное начисление НДС не предусмотрено · Валюта: RUB</div>
+          </div>
+
+          <div id="total-caveat" class="callout callout--amber"></div>
+
+          <div class="shipping-summary" id="shipping-summary"></div>
+
+          <div class="invoice-box" id="invoice-actions">
+            <div class="invoice-box__meta">
+              <div class="invoice-box__name" id="invoice-number-label">Счёт № DEMO-853933</div>
+              <div class="invoice-box__sub" id="invoice-note-label"></div>
+            </div>
+            <div class="invoice-box__buttons">
+              <a id="download-invoice-btn" class="btn btn--primary" href="./materials/invoice-demo.pdf" download="invoice-demo-853933.pdf">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" x2="12" y1="15" y2="3"/>
+                </svg>
+                <span id="download-invoice-text">Скачать счёт PDF</span>
+              </a>
+              <a id="preview-invoice-btn" class="btn btn--secondary" href="./materials/invoice-demo.pdf" target="_blank" rel="noopener noreferrer">
+                Открыть PDF
+              </a>
+            </div>
+          </div>
+        </article>
+
+        <!-- Карточка реквизитов покупателя и поставщика -->
+        <article class="card" aria-labelledby="payer-card-title">
+          <div class="card__head">
+            <h2 class="card__title" id="payer-card-title">Покупатель и реквизиты</h2>
+            <button type="button" id="copy-requisites-btn" class="link-btn">Скопировать реквизиты</button>
+          </div>
+
+          <dl class="kv-list" id="payer-details"></dl>
+
+          <div class="divider"></div>
+
+          <div class="supplier-mini">
+            <div class="supplier-mini__label">Поставщик по счёту</div>
+            <div class="supplier-mini__name">ООО Учебный поставщик</div>
+            <div class="supplier-mini__note" id="payer-fictional-note"></div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Секция товарных позиций -->
+      <section class="card items-section" aria-labelledby="items-heading">
+        <div class="items-header">
+          <div>
+            <h2 class="card__title" id="items-heading">Товарные позиции заявки</h2>
+            <p class="items-header__sub" id="items-subtitle"></p>
+          </div>
+
+          <div class="items-toolbar">
+            <div class="filter-tabs" id="items-filter-tabs" role="tablist" aria-label="Фильтр позиций">
+              <button type="button" class="filter-tab is-active" data-filter="all" role="tab" aria-selected="true">
+                Все <span class="filter-tab__count" id="count-all">0</span>
+              </button>
+              <button type="button" class="filter-tab" data-filter="matched" role="tab" aria-selected="false">
+                Подобраны <span class="filter-tab__count" id="count-matched">0</span>
+              </button>
+              <button type="button" class="filter-tab" data-filter="pending" role="tab" aria-selected="false">
+                Ожидают подбора <span class="filter-tab__count" id="count-pending">0</span>
+              </button>
+            </div>
+
+            <div class="search-box">
+              <svg class="search-box__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/>
+                <path d="m21 21-4.3-4.3"/>
+              </svg>
+              <input type="search" id="items-search" class="search-box__input" placeholder="Поиск по товару или артикулу…" aria-label="Поиск по товарам">
+            </div>
+          </div>
+        </div>
+
+        <!-- Подсказка о связи наименований -->
+        <div class="mapping-legend">
+          <span class="mapping-legend__item">
+            <span class="legend-dot legend-dot--client"></span>
+            <strong>Ваш запрос</strong> — исходная формулировка из заявки
+          </span>
+          <span class="mapping-legend__arrow" aria-hidden="true">→</span>
+          <span class="mapping-legend__item">
+            <span class="legend-dot legend-dot--supplier"></span>
+            <strong>Предложение поставщика</strong> — подобранный аналог/номенклатура с артикулом
+          </span>
+        </div>
+
+        <!-- Таблица для десктопа -->
+        <div class="table-wrap">
+          <table class="items-table">
+            <thead>
+              <tr>
+                <th class="col-num">№</th>
+                <th class="col-name">Запрос клиента → Товар поставщика</th>
+                <th class="col-qty">Кол-во</th>
+                <th class="col-price">Цена</th>
+                <th class="col-total">Сумма</th>
+                <th class="col-eta">Срок отгрузки</th>
+              </tr>
+            </thead>
+            <tbody id="items-table-body"></tbody>
+          </table>
+        </div>
+
+        <!-- Карточки для мобильных экранов -->
+        <div class="mobile-cards" id="items-mobile-list" aria-label="Список товарных позиций"></div>
+
+        <!-- Пустое состояние поиска -->
+        <div id="items-empty" class="empty-state" hidden>
+          По выбранному фильтру или запросу позиции не найдены.
+          <button type="button" id="clear-filters-btn" class="link-btn">Сбросить фильтр</button>
+        </div>
+
+        <!-- Итоговая строка под таблицей -->
+        <div class="items-footer" id="items-footer"></div>
+      </section>
+
+      <!-- Секция обратной связи с менеджером (живое сохранение в SQLite через REST API) -->
+      <section class="card feedback-section" aria-labelledby="feedback-heading">
+        <div class="card__head">
+          <div>
+            <h2 class="card__title" id="feedback-heading">Связь с менеджером по заявке</h2>
+            <p class="items-header__sub">Сообщите об оплате счёта или задайте вопрос по подбору позиции № 10 — обращения сохраняются на сервере.</p>
+          </div>
+          <button type="button" id="clear-messages-btn" class="link-btn" hidden>Очистить историю</button>
+        </div>
+
+        <div class="quick-actions">
+          <button type="button" class="quick-chip" id="quick-payment-btn">
+            Сообщить об оплате счёта DEMO-853933
+          </button>
+          <button type="button" class="quick-chip" id="quick-item10-btn">
+            Уточнить срок по позиции № 10
+          </button>
+        </div>
+
+        <form id="message-form" class="message-form">
+          <input
+            type="text"
+            id="message-input"
+            class="message-form__input"
+            maxlength="500"
+            placeholder="Напишите комментарий или вопрос менеджеру снабжения…"
+            aria-label="Сообщение менеджеру"
+            required
+          >
+          <button type="submit" id="message-submit-btn" class="btn btn--primary">Отправить</button>
+        </form>
+
+        <div id="messages-list" class="messages-list" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <div>Все реквизиты и PDF-счёт учебные, документ не предназначен для реальной оплаты.</div>
+      <div id="data-source-badge" class="data-source-badge">Источник данных: загрузка…</div>
+    </div>
+  </footer>
+
+  <!-- Всплывающее уведомление -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./assets/js/app.js"></script>
+</body>
+</html>
